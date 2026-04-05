@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>スマホ対応ブロック崩し</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background: linear-gradient(180deg, #0b1020, #111a33 60%, #0a0f1f);
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 12px;
+      touch-action: manipulation;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 520px;
+      text-align: center;
+    }
+    h1 {
+      margin: 8px 0 10px;
+      font-size: 28px;
+      letter-spacing: 0.02em;
+    }
+    .sub {
+      color: #cdd7ff;
+      font-size: 14px;
+      margin-bottom: 10px;
+      line-height: 1.5;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .card {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      padding: 10px 8px;
+      backdrop-filter: blur(6px);
+    }
+    .label {
+      font-size: 12px;
+      color: #c7d1ff;
+      margin-bottom: 4px;
+    }
+    .value {
+      font-size: 22px;
+      font-weight: 700;
+    }
+    canvas {
+      width: 100%;
+      max-width: 480px;
+      background: linear-gradient(180deg, #151d38, #0d1326);
+      border: 2px solid rgba(255,255,255,0.15);
+      border-radius: 16px;
+      box-shadow: 0 10px 35px rgba(0,0,0,0.35);
+      display: block;
+      margin: 0 auto 12px;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    button {
+      border: none;
+      border-radius: 14px;
+      padding: 14px 10px;
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(180deg, #334155, #1e293b);
+      box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    .wide {
+      grid-column: span 3;
+    }
+    .hint {
+      font-size: 13px;
+      color: #dbe4ff;
+      line-height: 1.6;
+      opacity: 0.92;
+      margin-bottom: 6px;
+    }
+    .footer {
+      color: #9fb1ff;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧱 ブロック崩し</h1>
+    <div class="sub">
+      スマホ対応版です。左右ボタンでも、画面スワイプでも操作できます。
+    </div>
+
+    <div class="stats">
+      <div class="card">
+        <div class="label">スコア</div>
+        <div class="value" id="score">0</div>
+      </div>
+      <div class="card">
+        <div class="label">ライフ</div>
+        <div class="value" id="lives">3</div>
+      </div>
+      <div class="card">
+        <div class="label">ステージ</div>
+        <div class="value" id="stage">1</div>
+      </div>
+    </div>
+
+    <canvas id="gameCanvas" width="480" height="640"></canvas>
+
+    <div class="controls">
+      <button id="leftBtn">⬅️ 左</button>
+      <button id="startBtn">▶️ 開始 / 再開</button>
+      <button id="rightBtn">右 ➡️</button>
+      <button id="pauseBtn" class="wide">⏸ 一時停止</button>
+    </div>
+
+    <div class="hint">
+      ・スマホ：左右ボタン / 画面下でスワイプ<br>
+      ・PC：← → キーで移動、スペースで開始
+    </div>
+    <div class="footer">index.html ひとつで動きます</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("score");
+    const livesEl = document.getElementById("lives");
+    const stageEl = document.getElementById("stage");
+
+    const leftBtn = document.getElementById("leftBtn");
+    const rightBtn = document.getElementById("rightBtn");
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+
+    let score = 0;
+    let lives = 3;
+    let stage = 1;
+    let gameRunning = false;
+    let isPaused = false;
+    let animationId = null;
+
+    const paddle = {
+      width: 100,
+      height: 14,
+      x: canvas.width / 2 - 50,
+      y: canvas.height - 40,
+      speed: 8,
+      movingLeft: false,
+      movingRight: false
+    };
+
+    const ball = {
+      x: canvas.width / 2,
+      y: canvas.height - 60,
+      radius: 9,
+      dx: 4,
+      dy: -4,
+      speedBoost: 0
+    };
+
+    let brickRowCount = 5;
+    let brickColumnCount = 7;
+    const brickWidth = 56;
+    const brickHeight = 20;
+    const brickPadding = 10;
+    const brickOffsetTop = 80;
+    const brickOffsetLeft = 19;
+
+    let bricks = [];
+
+    function makeBricks() {
+      bricks = [];
+      for (let c = 0; c < brickColumnCount; c++) {
+        bricks[c] = [];
+        for (let r = 0; r < brickRowCount; r++) {
+          bricks[c][r] = {
+            x: 0,
+            y: 0,
+            status: 1,
+            hp: 1 + Math.floor((stage - 1) / 2)
+          };
+        }
+      }
+    }
+
+    function resetBallAndPaddle() {
+      paddle.x = canvas.width / 2 - paddle.width / 2;
+      ball.x = canvas.width / 2;
+      ball.y = canvas.height - 60;
+      const direction = Math.random() > 0.5 ? 1 : -1;
+      ball.dx = (4 + Math.min(stage - 1, 4) * 0.5) * direction;
+      ball.dy = -(4 + Math.min(stage - 1, 4) * 0.5);
+    }
+
+    function updateInfo() {
+      scoreEl.textContent = score;
+      livesEl.textContent = lives;
+      stageEl.textContent = stage;
+    }
+
+    function drawRoundedRect(x, y, w, h, r, fillStyle) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
+
+    function drawBall() {
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+      const grad = ctx.createRadialGradient(ball.x - 3, ball.y - 3, 2, ball.x, ball.y, ball.radius + 2);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(1, "#7dd3fc");
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.closePath();
+    }
+
+    function drawPaddle() {
+      drawRoundedRect(paddle.x, paddle.y, paddle.width, paddle.height, 8, "#60a5fa");
+    }
+
+    function brickColor(hp, row) {
+      const palette = [
+        ["#f472b6", "#ec4899", "#db2777"],
+        ["#f59e0b", "#f97316", "#ea580c"],
+        ["#34d399", "#10b981", "#059669"],
+        ["#60a5fa", "#3b82f6", "#2563eb"],
+        ["#a78bfa", "#8b5cf6", "#7c3aed"],
+        ["#fb7185", "#f43f5e", "#e11d48"]
+      ];
+      const set = palette[row % palette.length];
+      return set[Math.min(hp - 1, set.length - 1)];
+    }
+
+    function drawBricks() {
+      for (let c = 0; c < brickColumnCount; c++) {
+        for (let r = 0; r < brickRowCount; r++) {
+          const b = bricks[c][r];
+          if (b.status === 1) {
+            const brickX = c * (brickWidth + brickPadding) + brickOffsetLeft;
+            const brickY = r * (brickHeight + brickPadding) + brickOffsetTop;
+            b.x = brickX;
+            b.y = brickY;
+            drawRoundedRect(brickX, brickY, brickWidth, brickHeight, 6, brickColor(b.hp, r));
+            if (b.hp > 1) {
+              ctx.fillStyle = "rgba(255,255,255,0.9)";
+              ctx.font = "bold 12px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText(b.hp, brickX + brickWidth / 2, brickY + 14);
+            }
+          }
+        }
+      }
+    }
+
+    function drawBackground() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < 28; i++) {
+        ctx.fillStyle = "rgba(255,255,255,0.05)";
+        const x = (i * 71) % canvas.width;
+        const y = (i * 113) % canvas.height;
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function collisionDetection() {
+      let remaining = 0;
+      for (let c = 0; c < brickColumnCount; c++) {
+        for (let r = 0; r < brickRowCount; r++) {
+          const b = bricks[c][r];
+          if (b.status === 1) {
+            remaining++;
+            if (
+              ball.x + ball.radius > b.x &&
+              ball.x - ball.radius < b.x + brickWidth &&
+              ball.y + ball.radius > b.y &&
+              ball.y - ball.radius < b.y + brickHeight
+            ) {
+              ball.dy = -ball.dy;
+              b.hp -= 1;
+              if (b.hp <= 0) {
+                b.status = 0;
+                score += 10 * stage;
+              } else {
+                score += 3 * stage;
+              }
+              updateInfo();
+            }
+          }
+        }
+      }
+
+      const anyLeft = bricks.some(col => col.some(b => b.status === 1));
+      if (!anyLeft) {
+        stage++;
+        brickRowCount = Math.min(8, 5 + Math.floor((stage - 1) / 2));
+        makeBricks();
+        resetBallAndPaddle();
+        updateInfo();
+      }
+    }
+
+    function movePaddle() {
+      if (paddle.movingLeft) paddle.x -= paddle.speed;
+      if (paddle.movingRight) paddle.x += paddle.speed;
+
+      if (paddle.x < 0) paddle.x = 0;
+      if (paddle.x + paddle.width > canvas.width) paddle.x = canvas.width - paddle.width;
+    }
+
+    function updateBall() {
+      ball.x += ball.dx;
+      ball.y += ball.dy;
+
+      if (ball.x + ball.radius > canvas.width || ball.x - ball.radius < 0) {
+        ball.dx = -ball.dx;
+      }
+
+      if (ball.y - ball.radius < 0) {
+        ball.dy = -ball.dy;
+      }
+
+      if (
+        ball.y + ball.radius >= paddle.y &&
+        ball.x >= paddle.x &&
+        ball.x <= paddle.x + paddle.width &&
+        ball.dy > 0
+      ) {
+        const hitPos = (ball.x - (paddle.x + paddle.width / 2)) / (paddle.width / 2);
+        ball.dx = hitPos * 6.5;
+        ball.dy = -Math.abs(ball.dy);
+      }
+
+      if (ball.y - ball.radius > canvas.height) {
+        lives--;
+        updateInfo();
+        if (lives <= 0) {
+          gameRunning = false;
+          cancelAnimationFrame(animationId);
+          drawScene();
+          showMessage("ゲームオーバー", "開始 / 再開 を押すと最初から");
+          return;
+        } else {
+          resetBallAndPaddle();
+        }
+      }
+    }
+
+    function showMessage(title, sub) {
+      ctx.fillStyle = "rgba(4,10,24,0.72)";
+      ctx.fillRect(30, 240, canvas.width - 60, 120);
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.font = "bold 30px sans-serif";
+      ctx.fillText(title, canvas.width / 2, 285);
+      ctx.font = "16px sans-serif";
+      ctx.fillStyle = "#dbeafe";
+      ctx.fillText(sub, canvas.width / 2, 320);
+    }
+
+    function drawScene() {
+      drawBackground();
+      drawBricks();
+      drawBall();
+      drawPaddle();
+    }
+
+    function loop() {
+      if (!gameRunning || isPaused) return;
+      movePaddle();
+      updateBall();
+      collisionDetection();
+      drawScene();
+      animationId = requestAnimationFrame(loop);
+    }
+
+    function startGame() {
+      if (!gameRunning && lives <= 0) {
+        score = 0;
+        lives = 3;
+        stage = 1;
+        brickRowCount = 5;
+        makeBricks();
+        resetBallAndPaddle();
+        updateInfo();
+      }
+
+      if (!gameRunning) {
+        gameRunning = true;
+        isPaused = false;
+        updateInfo();
+        cancelAnimationFrame(animationId);
+        loop();
+      } else if (isPaused) {
+        isPaused = false;
+        cancelAnimationFrame(animationId);
+        loop();
+      }
+    }
+
+    function pauseGame() {
+      if (!gameRunning) return;
+      isPaused = !isPaused;
+      if (!isPaused) {
+        cancelAnimationFrame(animationId);
+        loop();
+      } else {
+        drawScene();
+        showMessage("一時停止", "開始 / 再開 で戻れます");
+      }
+    }
+
+    function resetGame() {
+      score = 0;
+      lives = 3;
+      stage = 1;
+      brickRowCount = 5;
+      gameRunning = false;
+      isPaused = false;
+      makeBricks();
+      resetBallAndPaddle();
+      updateInfo();
+      drawScene();
+      showMessage("準備OK", "開始 / 再開 を押してください");
+    }
+
+    leftBtn.addEventListener("touchstart", (e) => { e.preventDefault(); paddle.movingLeft = true; }, { passive: false });
+    leftBtn.addEventListener("touchend", () => { paddle.movingLeft = false; });
+    leftBtn.addEventListener("mousedown", () => { paddle.movingLeft = true; });
+    leftBtn.addEventListener("mouseup", () => { paddle.movingLeft = false; });
+    leftBtn.addEventListener("mouseleave", () => { paddle.movingLeft = false; });
+
+    rightBtn.addEventListener("touchstart", (e) => { e.preventDefault(); paddle.movingRight = true; }, { passive: false });
+    rightBtn.addEventListener("touchend", () => { paddle.movingRight = false; });
+    rightBtn.addEventListener("mousedown", () => { paddle.movingRight = true; });
+    rightBtn.addEventListener("mouseup", () => { paddle.movingRight = false; });
+    rightBtn.addEventListener("mouseleave", () => { paddle.movingRight = false; });
+
+    startBtn.addEventListener("click", startGame);
+    pauseBtn.addEventListener("click", pauseGame);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") paddle.movingLeft = true;
+      if (e.key === "ArrowRight") paddle.movingRight = true;
+      if (e.key === " " || e.key === "Enter") startGame();
+    });
+
+    document.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowLeft") paddle.movingLeft = false;
+      if (e.key === "ArrowRight") paddle.movingRight = false;
+    });
+
+    let swipeActive = false;
+
+    canvas.addEventListener("touchstart", (e) => {
+      swipeActive = true;
+      const rect = canvas.getBoundingClientRect();
+      const touch = e.touches[0];
+      const x = (touch.clientX - rect.left) * (canvas.width / rect.width);
+      paddle.x = Math.max(0, Math.min(canvas.width - paddle.width, x - paddle.width / 2));
+    }, { passive: true });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (!swipeActive) return;
+      const rect = canvas.getBoundingClientRect();
+      const touch = e.touches[0];
+      const x = (touch.clientX - rect.left) * (canvas.width / rect.width);
+      paddle.x = Math.max(0, Math.min(canvas.width - paddle.width, x - paddle.width / 2));
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", () => {
+      swipeActive = false;
+    }, { passive: true });
+
+    canvas.addEventListener("mousemove", (e) => {
+      if (window.innerWidth > 700) {
+        const rect = canvas.getBoundingClientRect();
+        const relativeX = (e.clientX - rect.left) * (canvas.width / rect.width);
+        paddle.x = Math.max(0, Math.min(canvas.width - paddle.width, relativeX - paddle.width / 2));
+      }
+    });
+
+    makeBricks();
+    resetBallAndPaddle();
+    updateInfo();
+    drawScene();
+    showMessage("準備OK", "開始 / 再開 を押してください");
+  </script>
+</body>
+</html>
